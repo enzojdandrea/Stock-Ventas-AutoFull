@@ -322,16 +322,103 @@ function lkText(){
   return out.join("\n");
 }
 function lkCsv(){return csv([["Tipo","Descripción","Marca","Vehículo","Stock","Stock mínimo","Faltan"]].concat(lkExport().map(function(p){return [kindName(p.kind),p.name,p.brand,p.veh,p.stock,p.min,Math.max(0,p.min-p.stock)]})))}
-function lkPrint(){
-  var w=window.open("","_blank");if(!w){toast("Permite las ventanas emergentes para imprimir");return}
-  var h='<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Productos con stock bajo</title><style>body{font-family:Arial,sans-serif;margin:24px;color:#111}h1{font-size:22px;margin:0 0 4px}p{margin:0 0 12px;color:#555}h2{font-size:16px;margin:18px 0 6px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #ccc;padding:8px;text-align:left;font-size:14px}th:nth-last-child(-n+2),td:nth-last-child(-n+2){text-align:right}</style></head><body><h1>Productos con stock bajo</h1><p>'+esc(new Date().toLocaleDateString("es",{dateStyle:"long"}))+'</p>',cur="";
-  lkExport().forEach(function(p){
-    if(p.kind!==cur){if(cur)h+='</table>';cur=p.kind;h+='<h2>'+kindName(cur)+'</h2><table><tr><th>Descripción</th><th>Marca</th><th>Vehículo</th><th>Stock</th><th>Mínimo</th></tr>'}
-    h+='<tr><td>'+esc(p.name)+'</td><td>'+esc(p.brand||"")+'</td><td>'+esc(p.veh||"")+'</td><td>'+p.stock+'</td><td>'+p.min+'</td></tr>';
-  });
-  h+='</table></body></html>';
-  w.document.write(h);w.document.close();w.focus();w.print();
+/*PDF-START*/
+var HW=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+function pw(s,size,bold){
+  var w=0;
+  for(var i=0;i<s.length;i++){var c=s.charCodeAt(i);w+=(c>=32&&c<=126)?HW[c-32]:(c>=192&&c<=223?700:556)}
+  return w*size/1000*(bold?1.06:1);
 }
+function penc(s){
+  var o="";
+  for(var i=0;i<s.length;i++){
+    var c=s.charCodeAt(i);
+    if(c===0x2022)c=0x95;else if(c===0x2013)c=0x96;else if(c===0x2014)c=0x97;else if(c>255)c=63;
+    if(c===40||c===41||c===92)o+="\\"+String.fromCharCode(c);
+    else if(c<32||c>126)o+="\\"+("00"+c.toString(8)).slice(-3);
+    else o+=String.fromCharCode(c);
+  }
+  return o;
+}
+function pwrap(s,w,size,bold){
+  var words=String(s==null?"":s).split(/\s+/).filter(Boolean),lines=[],cur="";
+  words.forEach(function(wd){
+    while(pw(wd,size,bold)>w){
+      var i=1;while(i<wd.length&&pw(wd.slice(0,i+1),size,bold)<=w)i++;
+      if(cur){lines.push(cur);cur=""}
+      lines.push(wd.slice(0,i));wd=wd.slice(i);
+    }
+    var t=cur?cur+" "+wd:wd;
+    if(pw(t,size,bold)<=w)cur=t;else{lines.push(cur);cur=wd}
+  });
+  if(cur)lines.push(cur);
+  return lines.length?lines:[""];
+}
+function makePdf(o){
+  var PW=595,PH=842,M=40,pages=[],ops,y,cols=o.cols;
+  function newPage(){ops=[];pages.push(ops);y=PH-M}
+  function txt(x,yy,s,size,bold){ops.push("BT /"+(bold?"F2":"F1")+" "+size+" Tf "+x.toFixed(2)+" "+yy.toFixed(2)+" Td ("+penc(s)+") Tj ET")}
+  function rect(x,yy,w,h,g){ops.push(g+" g "+x.toFixed(2)+" "+yy.toFixed(2)+" "+w.toFixed(2)+" "+h.toFixed(2)+" re f 0 g")}
+  function hline(yy,g){ops.push(g+" G 0.5 w "+M+" "+yy.toFixed(2)+" m "+(PW-M)+" "+yy.toFixed(2)+" l S")}
+  function header(){
+    var x=M;rect(M,y-18,PW-2*M,18,"0.9");
+    cols.forEach(function(c){var tw=pw(c.h,9,true);txt(c.r?x+c.w-tw-4:x+4,y-12.5,c.h,9,true);x+=c.w});
+    y-=18;
+  }
+  newPage();
+  txt(M,y-16,o.title,18,true);y-=26;
+  txt(M,y-10,o.sub,10,false);y-=24;
+  o.groups.forEach(function(g){
+    if(y<M+90)newPage();
+    txt(M,y-12,g.name,13,true);y-=22;
+    header();
+    g.rows.forEach(function(r){
+      var cells=r.map(function(v,i){return pwrap(v,cols[i].w-8,9.5,false)});
+      var n=Math.max.apply(null,cells.map(function(c){return c.length}));
+      var h=n*12+8;
+      if(y-h<M+20){newPage();header()}
+      var x=M;
+      cells.forEach(function(lines,i){
+        lines.forEach(function(ln,k){var tw=pw(ln,9.5,false);txt(cols[i].r?x+cols[i].w-tw-4:x+4,y-12-k*12,ln,9.5,false)});
+        x+=cols[i].w;
+      });
+      y-=h;hline(y,"0.8");
+    });
+    y-=16;
+  });
+  var N=pages.length;
+  pages.forEach(function(p,i){var s="Página "+(i+1)+" de "+N;ops=p;txt(PW-M-pw(s,8,false),22,s,8,false)});
+  var objs=[];
+  objs[1]="<< /Type /Catalog /Pages 2 0 R >>";
+  objs[2]="<< /Type /Pages /Kids ["+pages.map(function(_,i){return (5+2*i)+" 0 R"}).join(" ")+"] /Count "+N+" >>";
+  objs[3]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+  objs[4]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+  pages.forEach(function(p,i){
+    var st=p.join("\n");
+    objs[5+2*i]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+PW+" "+PH+"] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents "+(6+2*i)+" 0 R >>";
+    objs[6+2*i]="<< /Length "+st.length+" >>\nstream\n"+st+"\nendstream";
+  });
+  var out="%PDF-1.4\n",off=[],k;
+  for(k=1;k<objs.length;k++){off[k]=out.length;out+=k+" 0 obj\n"+objs[k]+"\nendobj\n"}
+  var xr=out.length;
+  out+="xref\n0 "+objs.length+"\n0000000000 65535 f \n";
+  for(k=1;k<objs.length;k++)out+=("0000000000"+off[k]).slice(-10)+" 00000 n \n";
+  return out+"trailer\n<< /Size "+objs.length+" /Root 1 0 R >>\nstartxref\n"+xr+"\n%%EOF\n";
+}
+function lkPdf(){
+  var items=lkExport();if(!items.length){toast("No hay productos para exportar");return}
+  var groups=[],cur=null;
+  items.forEach(function(p){
+    if(!cur||cur.k!==p.kind){cur={k:p.kind,name:kindName(p.kind),rows:[]};groups.push(cur)}
+    cur.rows.push([p.name,p.brand||"",p.veh||"",String(p.stock),String(p.min)]);
+  });
+  var f=lkKind?kindName(lkKind):"Equipamiento y accesorios";
+  var pdf=makePdf({title:"Productos con stock bajo",sub:f+" · "+new Date().toLocaleDateString("es",{dateStyle:"long"})+" · "+items.length+(items.length===1?" producto":" productos"),cols:[{h:"Descripción",w:190},{h:"Marca",w:95},{h:"Vehículo",w:140},{h:"Stock",w:45,r:true},{h:"Mínimo",w:45,r:true}],groups:groups});
+  saveFile("stock-bajo-"+ymd(Date.now())+".pdf",pdf,"application/pdf");
+  toast("PDF descargado");
+}
+/*PDF-END*/
+
 function lowlist(){
   var base=lowBase(),items=lowItems();
   var cE=base.filter(function(p){return p.kind==="equipamiento"}).length,cA=base.filter(function(p){return p.kind==="accesorios"}).length;
@@ -339,7 +426,7 @@ function lowlist(){
   var h='<div class="stats"><div class="stat"><b>'+base.length+'</b><span>Con stock bajo</span></div><div class="stat"><b>'+zero+'</b><span>Agotados</span></div></div>';
   h+='<div class="row" style="flex-wrap:wrap" role="group" aria-label="Filtrar por tipo">'+[["","Todos ("+base.length+")"],["equipamiento","Equipamiento ("+cE+")"],["accesorios","Accesorios ("+cA+")"]].map(function(m){return '<button class="chip pay" style="flex:1 1 30%" data-a="lkkind" data-v="'+m[0]+'" aria-pressed="'+(lkKind===m[0])+'">'+m[1]+'</button>'}).join("")+'</div>';
   h+='<div class="row"><input id="search" type="search" placeholder="Buscar por nombre, marca o vehículo" aria-label="Buscar producto"></div>';
-  h+='<div class="actions" style="margin-bottom:12px">'+(items.length?'<button class="btn primary" data-a="lkcopy">Copiar texto</button>'+(navigator.share?'<button class="btn primary" data-a="lkshare">Compartir</button>':'')+'<button class="btn" data-a="lkcsv">Descargar CSV</button><button class="btn" data-a="lkprint">Imprimir / PDF</button>':'')+'<button class="btn" data-a="refresh">Actualizar</button></div>';
+  h+='<div class="actions" style="margin-bottom:12px">'+(items.length?'<button class="btn primary" data-a="lkcopy">Copiar texto</button>'+(navigator.share?'<button class="btn primary" data-a="lkshare">Compartir</button>':'')+'<button class="btn" data-a="lkcsv">Descargar CSV</button><button class="btn primary" data-a="lkpdf">Descargar PDF</button>':'')+'<button class="btn" data-a="refresh">Actualizar</button></div>';
   if(!base.length)return h+'<div class="empty">No hay productos con stock bajo. 🎉</div>';
   if(!items.length)return h+'<div class="empty">Ningún producto con stock bajo coincide con los filtros.</div>';
   h+='<div class="meta" style="margin-bottom:8px;color:var(--muted)">'+items.length+(items.length===1?" producto":" productos")+' · los más urgentes primero</div>';
@@ -456,7 +543,7 @@ document.addEventListener("click",async function(e){
     else if(a==="lkcopy"){await copyText(lkText());toast("Lista copiada. Pégala en WhatsApp o donde quieras")}
     else if(a==="lkshare"){navigator.share({title:"Productos con stock bajo",text:lkText()}).catch(function(){})}
     else if(a==="lkcsv"){saveFile("stock-bajo-"+ymd(Date.now())+".csv",lkCsv(),"text/csv;charset=utf-8");toast("Archivo descargado")}
-    else if(a==="lkprint"){lkPrint()}
+    else if(a==="lkpdf"){lkPdf()}
     else if(a==="bkpjson"||a==="bkpcsv"){
       t.disabled=true;toast("Preparando la descarga…");
       var bd=await getBackup(),stamp=ymd(Date.now());

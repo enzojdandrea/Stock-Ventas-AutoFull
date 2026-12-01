@@ -44,7 +44,7 @@ Para cambiar el logo de la pestaña del navegador, reemplaza `assets/logo.png` p
 
 ## Secciones solo del menú (administración)
 - **Lista de precios:** arma una lista para mayoristas eligiendo productos uno por uno o por tipo/marca, con descuento o precios fijados. Se copia, comparte, descarga en CSV o imprime/guarda en PDF. No modifica los precios ni se guarda en la base de datos.
-- **Stock bajo:** lista los productos que llegaron o pasaron su stock mínimo, con filtro por Equipamiento o Accesorios y buscador. Se copia, comparte, descarga en CSV o imprime/guarda en PDF.
+- **Stock bajo:** lista los productos que llegaron o pasaron su stock mínimo, con filtro por Equipamiento o Accesorios y buscador. Se copia, comparte o descarga en CSV o en PDF.
 - **Copia de seguridad:** descarga todos los datos en un JSON completo o en CSV para Excel (productos, ventas y gastos). No incluye usuarios ni contraseñas, que se administran en Supabase. Supabase también ofrece respaldos propios en Project Settings → Database → Backups.
 
 ## Notas
